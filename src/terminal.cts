@@ -3,13 +3,20 @@ import type { Channel } from './channel.cts'
 const { readMessage }: import('./channel.cts').API = require('./channel.cts')
 const { controls }: import('./tmux-controls.cts').API = require('./tmux-controls.cts')
 const { tmuxScroll }: import('./tmux-scroll.cts').API = require('./tmux-scroll.cts')
-export type Backend = { executable: string; socket: string; session: string }
+export type Backend = {
+  executable: string
+  socket: string
+  session: string
+  externalSocket?: boolean
+}
 export type TerminalSocket = Channel & {
   terminate(): void
   on(event: 'close', fn: () => void): void
 }
 const { redact }: import('./security/redact.cts').API = require('./security/redact.cts')
 const { windows }: import('./platform.cts').API = require('./platform.cts')
+const path: typeof import('node:path') = require('node:path')
+const tmuxConfig = path.resolve(__dirname, '../config/tmux.conf')
 const os: typeof import('node:os') = require('node:os')
 const pty: typeof import('node-pty') = require('node-pty')
 const clamp = (v: unknown, a: number, b: number) =>
@@ -40,7 +47,17 @@ function terminal(c: TerminalSocket, backend: Backend) {
         const session = m.mobile === true ? backend.session + '~mobile' : backend.session
         p = pty.spawn(
           backend.executable,
-          windows ? ['-NoLogo'] : ['-L', backend.socket, 'new-session', '-A', '-s', session],
+          windows
+            ? ['-NoLogo']
+            : [
+                '-L',
+                backend.socket,
+                ...(backend.externalSocket ? [] : ['-f', tmuxConfig]),
+                'new-session',
+                '-A',
+                '-s',
+                session,
+              ],
           {
             cols,
             rows,

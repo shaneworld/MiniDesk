@@ -111,6 +111,15 @@ async function run() {
       windows ? "Write-Output ('first' + 1234)" : "md_check=1234; printf 'first%s\\n' $md_check",
       'first1234'
     )
+    const tmux = (...args) =>
+      execFileSync(findTool('tmux'), ['-L', target.socket, ...args], { encoding: 'utf8' }).trim()
+    if (!windows) {
+      assert.equal(tmux('list-panes', '-F', '#{window_index}:#{pane_index}'), '1:1')
+      assert.equal(tmux('show-options', '-gv', 'mouse'), 'on')
+      assert.equal(tmux('show-options', '-gv', 'pane-active-border-style'), 'fg=#a4e4cf')
+      assert.match(tmux('list-keys', '-T', 'prefix', '+'), /resize-pane -Z/)
+      tmux('set-option', '-g', 'base-index', '3')
+    }
     await delay(300)
     await command(
       origin,
@@ -118,6 +127,13 @@ async function run() {
       windows ? "Write-Output ('second' + 1234)" : "printf 'second%s\\n' $md_check",
       'second1234'
     )
+    if (!windows) {
+      assert.equal(
+        tmux('show-options', '-gv', 'base-index'),
+        '3',
+        'reconnecting must not reset runtime options'
+      )
+    }
     console.log(windows ? 'PowerShell reconnected' : 'tmux shell state preserved')
     if (background) {
       agent('status')

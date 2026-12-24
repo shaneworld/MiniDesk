@@ -42,6 +42,7 @@ async function main(
               terminal(ws, {
                 executable,
                 session: config.terminal.session,
+                externalSocket: !trial && config.terminal.socket !== undefined,
                 socket: trial ? target.socket : (config.terminal.socket ?? target.socket),
               })
           : null,

@@ -67,6 +67,8 @@ npm start
 
 ### 终端与分屏
 
+macOS 和 Linux 默认使用项目内置的 [tmux 配置](config/tmux.conf)，窗口和窗格从 1 开始编号。无需安装主题或修改个人配置。已有会话的升级方式见[配置说明](docs/configuration.md#tmux)。
+
 拖选文字后松开即可复制。tmux 分屏时，跨行拖选只复制起点所在窗格的内容。单按 Enter 保持原有行为，Shift+Enter 或 Ctrl+Enter 发送换行。
 
 | 操作 | 快捷键 |
@@ -75,6 +77,8 @@ npm start
 | 左右分屏、上下分屏 | 先按 Ctrl+B，松开后按 `%` 或 `"` |
 | 切换窗格、放大或还原窗格 | 先按 Ctrl+B，松开后按方向键或 `z` |
 | 翻页、回到顶部或实时输出 | Shift+PageUp / PageDown、Shift+Home / End |
+
+内置配置还支持按 Ctrl+B 后用 `_` 左右分屏、`-` 上下分屏、`h/j/k/l` 切换窗格、`H/J/K/L` 调整大小、`+` 切换放大、Tab 返回上一个窗口。
 
 使用滚轮、触控板或右侧滚动条浏览当前窗格历史。全屏应用接管鼠标时，拖离滚动条中点可连续滚动，按住 Alt（Mac 上为 Option）拖动可查看 tmux 历史。
 
