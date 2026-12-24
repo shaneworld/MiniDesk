@@ -10,4 +10,15 @@ async function launchClient() {
   if (!executablePath) throw Error('Tests require Chrome or Chromium')
   return require('playwright-core').chromium.launch({ executablePath })
 }
-module.exports = { fixture, launchClient }
+// Fresh macOS runners may have no unlocked login keychain. Only launch
+// disposable test profiles through this wrapper, never a user's Chrome.
+function testChrome(dir, executable) {
+  if (process.platform !== 'darwin') return executable
+  const shim = require('node:path').join(dir, 'test-chrome')
+  const quoted = executable.replaceAll("'", "'\\''")
+  require('node:fs').writeFileSync(shim, `#!/bin/sh\nexec '${quoted}' --use-mock-keychain "$@"\n`, {
+    mode: 0o700,
+  })
+  return shim
+}
+module.exports = { fixture, launchClient, testChrome }

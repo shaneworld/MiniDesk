@@ -8,7 +8,7 @@ const http = require('node:http')
 const { createService } = require('../src/service.cts')
 const { createBrowser } = require('../src/browser/index.cts')
 const secret = 'Aa1!' + crypto.randomBytes(18).toString('hex')
-const { fixture, launchClient } = require('./helper.cjs')
+const { fixture, launchClient, testChrome } = require('./helper.cjs')
 const origin = 'http://127.0.0.1:29576'
 const keys = []
 let app, b, page
@@ -28,6 +28,7 @@ async function launch() {
   ]
   const { tools, defaults } = require('../src/config.cts')
   const bin = tools({ ...defaults, browser: { enabled: true } })
+  bin.chrome = testChrome(tmp, bin.chrome)
   app = createService({
     origin,
     services,
@@ -312,7 +313,16 @@ async function run() {
   console.log('privacy cover and password change ok')
 }
 run()
-  .catch((e) => {
+  .catch(async (e) => {
+    if (process.env.CI && page && !process.argv.includes('--google')) {
+      await page
+        .screenshot({
+          path: 'test-results/browser.png',
+          timeout: 3000,
+          mask: [page.locator('input, textarea')],
+        })
+        .catch(() => {})
+    }
     console.error(e)
     process.exitCode = 1
   })

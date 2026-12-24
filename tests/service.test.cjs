@@ -175,3 +175,28 @@ test('public icons use local PNGs and only the declared entries are served', asy
   for (const path of ['favicon/other.png', 'find.js', 'sessions.js'])
     assert.equal((await fetch(root + path)).status, 403)
 })
+
+test('protected requests enforce the burst limit and replenish one slot after 250 ms', async (t) => {
+  const security = await fixture('Fixture-only1!')
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+  const origin = 'http://127.0.0.1:29577'
+  const app = createService({ origin, security })
+  app.server.listen(29577, '127.0.0.1')
+  await once(app.server, 'listening')
+  t.after(() => app.stop())
+  // Invalid bodies exercise the same limiter without password checks or account lockouts.
+  const attempt = () =>
+    fetch(origin + '/desk/login', {
+      method: 'POST',
+      headers: { origin },
+      body: '{}',
+    })
+  for (let i = 0; i < 12; i++) assert.equal((await attempt()).status, 400)
+  const limited = await attempt()
+  assert.equal(limited.status, 429)
+  assert.equal(limited.headers.get('retry-after'), '1')
+  t.mock.timers.tick(249)
+  assert.equal((await attempt()).status, 429)
+  t.mock.timers.tick(1)
+  assert.equal((await attempt()).status, 400)
+})

@@ -12,6 +12,10 @@ npm run test:browser
 npm run test:relay
 ```
 
+### 复查 CI 失败
+
+在 GitHub Actions 中打开 MiniDesk 工作流，通过 Run workflow 的 `platform` 选择单个平台，默认运行全部平台。依赖安装成功后，各组测试会独立执行，已有失败仍会使整个作业失败。失败时在运行摘要下载 `diagnostics-平台-重跑次数`，保留 7 天。浏览器端到端测试会尝试保存失败截图。请勿在测试中输出真实凭据或使用个人浏览器配置。
+
 ### 类型与运行状态
 
 Node 24 直接执行采用可擦除类型语法的 CommonJS TypeScript 文件（`.cts`）。`src/` 下的服务端模块使用 TypeScript，浏览器共用的密码规则保留为 `password-policy.mjs`。根目录的 `server.js` 负责读取启动参数并加载 `src/main.cts`。CI 执行 `npm run typecheck`，覆盖 `src/**/*.cts`、`public/*.ts` 和 `public/*.mjs`。运行服务无需单独编译。

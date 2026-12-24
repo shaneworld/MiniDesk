@@ -7,8 +7,9 @@ const fs = require('node:fs')
 const path = require('node:path')
 const os = require('node:os')
 const net = require('node:net')
-const { launchClient } = require('./helper.cjs')
-const { paths, findTool, load } = require('../src/config.cts')
+const { request } = require('playwright-core')
+const { launchClient, testChrome } = require('./helper.cjs')
+const { paths, findTool, load, defaults } = require('../src/config.cts')
 const { preferences } = require('../src/preferences.cts')
 function start(script, env, pattern) {
   const child = spawn(process.execPath, [script], { env, stdio: ['ignore', 'pipe', 'inherit'] })
@@ -279,51 +280,143 @@ test('browser bootstrap, authenticated settings and restart', { timeout: 75000 }
     before
   )
   assert.equal((await api('files-enable', { password: secret })).status(), 403)
+  await page.goto('about:blank')
+  await stop(server.child)
+  server = start('server.js', env, /MiniDesk http:/)
+  await server.ready
+  await page.goto(origin + '/desk/')
+  await signIn()
+  assert.ok((await page.textContent('#status')).includes('Desk Test'))
+  assert.equal((await (await api('preferences')).json()).pending, false)
+  assert.equal(await page.isVisible('#files'), false)
+})
+
+// Each scenario starts a real service with its own credentials, session store
+// and request budget. A fast runner must not exhaust another test's limit.
+async function workspace(t, browserTest = false) {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'md-live-'))
+  const target = paths(path.join(base, 'state'))
+  const secret = 'Aa1!' + randomBytes(24).toString('hex')
+  const probe = net.createServer().listen(0, '127.0.0.1')
+  await once(probe, 'listening')
+  const port = probe.address().port
+  await new Promise((resolve) => probe.close(resolve))
+  const origin = 'http://127.0.0.1:' + port
+  let server, client, http
+  t.after(async () => {
+    await http?.dispose()
+    await client?.close()
+    if (server) await stop(server.child)
+    if (browserTest && process.platform !== 'win32')
+      spawnSync(findTool('tmux'), ['-L', target.socket, 'kill-server'])
+    fs.rmSync(base, { recursive: true, force: true, maxRetries: 5 })
+  })
+  const folder = fs.realpathSync(fs.mkdtempSync(path.join(base, 'share')))
+  const config = structuredClone(defaults)
+  config.server.port = port
+  config.files.roots = [{ name: 'Share', path: folder }]
+  config.services = [{ name: 'Project', host: 'localhost', port: 3000, quick: true }]
+  if (browserTest) config.browser.executable = testChrome(base, findTool('chrome'))
+  await require('../src/install.cts').install(target, config, 'demo', secret)
+  const saved = load(target)
+  server = start('server.js', { ...process.env, MINIDESK_HOME: target.dir }, /MiniDesk http:/)
+  await server.ready
+  if (browserTest) client = await launchClient()
+  const page = await client?.newPage()
+  page?.setDefaultTimeout(12000)
+  http = page?.request ?? (await request.newContext())
+  const api = (key, body = {}) =>
+    http.post(origin + '/desk/' + key, { headers: { origin }, data: body })
+  assert.equal((await api('login', { username: 'demo', password: secret })).status(), 200)
+  const live = await (await api('preferences')).json()
   const configure = (config, revision) => api('configure', { config, revision, password: secret })
-  for (const entry of [{ port: Number(port) }, { port: 3000 }, { port: 1234, host: '0.0.0.0' }]) {
-    const result = await configure(
-      { ...live.config, services: [...saved.services, { ...saved.services[0], ...entry }] },
-      live.revision
-    )
-    assert.equal(result.status(), 422)
-  }
-  await page.click('#dismiss')
-  const browserConfig = { ...live.config, browser: true }
-  assert.equal((await configure(browserConfig, live.revision)).status(), 200)
-  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
-  await page.click('#chrome')
-  await page.waitForSelector('#quick button', { timeout: 20000 })
-  assert.match(await page.textContent('#quick'), /Project/)
-  const fixture = require('node:http')
-    .createServer((req, res) => {
-      res.setHeader('Content-Type', 'text/html')
-      res.end('<title>Live service</title>Ready')
-    })
-    .listen(0, '127.0.0.1')
-  await once(fixture, 'listening')
-  t.after(() => fixture.close())
-  const rename = {
-    ...browserConfig,
-    services: [{ name: 'Docs', port: fixture.address().port, host: '127.0.0.1', quick: true }],
-  }
   const save = async (config) => {
     const { revision } = await (await api('preferences')).json()
     assert.equal((await configure(config, revision)).status(), 200)
   }
-  await save(rename)
-  await page.waitForFunction(() => document.querySelector('#quick')?.textContent.includes('Docs'))
-  assert.equal(await page.locator('#quick button').count(), 1)
-  await page.click('#quick button')
-  await page.waitForFunction(
-    () => document.querySelector('#tabs .active button')?.textContent === 'Live service'
-  )
-  assert.match(await page.inputValue('#address'), /127[.]0[.]0[.]1/)
+  return {
+    page,
+    api,
+    configure,
+    save,
+    live,
+    saved,
+    target,
+    origin,
+    port,
+    base,
+    folder,
+    secret,
+  }
+}
 
-  await save(live.config)
-  await page.waitForSelector('#chrome', { state: 'hidden' })
-  assert.ok(
-    await page.evaluate(() => window.persistedTerminal === document.querySelector('.xterm'))
-  )
+test(
+  'quick services navigate and restore the active tab across live changes',
+  { timeout: 60000 },
+  async (t) => {
+    const { page, configure, save, live, origin, port, saved } = await workspace(t, true)
+    await page.goto(origin + '/desk/')
+    await page.waitForSelector('#status.good')
+    await page.evaluate(() => {
+      window.persistedTerminal = document.querySelector('.xterm')
+    })
+    for (const entry of [{ port: Number(port) }, { port: 3000 }, { port: 1234, host: '0.0.0.0' }]) {
+      const result = await configure(
+        { ...live.config, services: [...saved.services, { ...saved.services[0], ...entry }] },
+        live.revision
+      )
+      assert.equal(result.status(), 422)
+    }
+    const browserConfig = { ...live.config, browser: true }
+    assert.equal((await configure(browserConfig, live.revision)).status(), 200)
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await page.click('#chrome')
+    await page.waitForSelector('#quick button', { timeout: 20000 })
+    assert.match(await page.textContent('#quick'), /Project/)
+    const fixture = require('node:http')
+      .createServer((req, res) => {
+        res.setHeader('Content-Type', 'text/html')
+        res.end('<title>Live service</title>Ready')
+      })
+      .listen(0, '127.0.0.1')
+    await once(fixture, 'listening')
+    t.after(() => fixture.close())
+    const rename = {
+      ...browserConfig,
+      services: [{ name: 'Docs', port: fixture.address().port, host: '127.0.0.1', quick: true }],
+    }
+    await save(rename)
+    await page.waitForFunction(() => document.querySelector('#quick')?.textContent.includes('Docs'))
+    assert.equal(await page.locator('#quick button').count(), 1)
+    await page.click('#quick button')
+    await page.waitForFunction(
+      () => document.querySelector('#tabs .active button')?.textContent === 'Live service'
+    )
+    assert.match(await page.inputValue('#address'), /127[.]0[.]0[.]1/)
+
+    await save(live.config)
+    await page.waitForSelector('#chrome', { state: 'hidden' })
+    assert.ok(
+      await page.evaluate(() => window.persistedTerminal === document.querySelector('.xterm'))
+    )
+    // Change terminal availability without restarting the server or signing in again.
+    await save({ ...browserConfig, terminal: false })
+    await page.waitForSelector('body.browserOnly')
+    // The saved active tab reopens instead of the browser start page.
+    await page.waitForFunction(
+      () => document.querySelector('#tabs .active button')?.textContent === 'Live service',
+      null,
+      { timeout: 20000 }
+    )
+    await save(live.config)
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await page.waitForSelector('#status.good')
+    assert.equal(await page.isVisible('#login'), false)
+  }
+)
+
+test('folder changes reject disk roots and invalidate download grants', async (t) => {
+  const { api, configure, save, live, saved, base, folder, secret } = await workspace(t)
   await save({ ...live.config, files: true })
   assert.equal((await api('files/roots')).status(), 403)
   assert.equal((await api('files-enable', { password: secret })).status(), 204)
@@ -349,32 +442,20 @@ test('browser bootstrap, authenticated settings and restart', { timeout: 75000 }
   await save({ ...live.config, files: true })
   assert.equal((await api('files/roots')).status(), 403)
   await save(live.config)
-  // Change terminal availability without restarting the server or signing in again.
-  await save({ ...browserConfig, terminal: false })
-  await page.waitForSelector('body.browserOnly')
-  // The saved active tab reopens instead of the browser start page.
-  await page.waitForFunction(
-    () => document.querySelector('#tabs .active button')?.textContent === 'Live service',
-    null,
-    { timeout: 20000 }
-  )
-  await save(live.config)
-  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
-  await page.waitForSelector('#status.good')
-  assert.equal(await page.isVisible('#login'), false)
-  const other = await client.newContext()
-  const second = await other.request.post(origin + '/desk/login', {
+})
+
+test('session limits, remote preferences and external edits', async (t) => {
+  const { api, configure, save, live, saved, target, origin, secret } = await workspace(t)
+  const other = await request.newContext()
+  t.after(() => other.dispose())
+  const second = await other.post(origin + '/desk/login', {
     headers: { origin },
     data: { username: 'demo', password: secret },
   })
   assert.equal(second.status(), 200)
   await save({ ...live.config, security: { ...live.config.security, maxSessions: 1 } })
-  assert.equal(
-    (await other.request.post(origin + '/desk/check', { headers: { origin } })).status(),
-    403
-  )
+  assert.equal((await other.post(origin + '/desk/check', { headers: { origin } })).status(), 403)
   assert.equal((await api('check')).status(), 200)
-  await other.close()
   await save(live.config)
   const remote = preferences(target, {
     ...saved,
@@ -392,16 +473,8 @@ test('browser bootstrap, authenticated settings and restart', { timeout: 75000 }
   assert.equal(external.pending, true)
   assert.equal((await configure(live.config, external.revision)).status(), 422)
   fs.writeFileSync(target.file, local)
-  await page.goto('about:blank')
-  await stop(server.child)
-  server = start('server.js', env, /MiniDesk http:/)
-  await server.ready
-  await page.goto(origin + '/desk/')
-  await signIn()
-  assert.ok((await page.textContent('#status')).includes('Desk Test'))
-  assert.equal((await (await api('preferences')).json()).pending, false)
-  assert.equal(await page.isVisible('#files'), false)
 })
+
 test(
   'trial ignores normal data, previews relay only, and resumes after restart',
   { timeout: 45000 },

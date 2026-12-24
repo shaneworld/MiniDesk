@@ -1,5 +1,14 @@
 name: MiniDesk
-on: [push, pull_request, workflow_dispatch]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Test platform
+        type: choice
+        default: all
+        options: [all, ubuntu-latest, windows-latest, macos-latest]
 permissions:
   contents: read
 jobs:
@@ -7,12 +16,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: ${{ fromJSON(inputs.platform && inputs.platform != 'all' && format('["{0}"]', inputs.platform) || '["ubuntu-latest","windows-latest","macos-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
         with:
           node-version: '24'
           cache: npm
@@ -20,15 +34,43 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y tmux lsof unzip build-essential python3
       - if: runner.os == 'macOS'
         run: command -v tmux || brew install tmux
-      - run: npm ci
-      - run: npm run format:check
-      - run: npm run typecheck
-      - run: npm test
-      - run: npm run test:deploy
-      - if: runner.os != 'Windows'
-        run: npm run test:relay
-      - if: runner.os == 'Windows'
-        run: npm run status
+      - name: Install dependencies
+        id: install
+        run: |
+          mkdir -p test-results
+          node -p "[process.platform, process.arch, process.version].join(' ')" | tee test-results/environment.log
+          npm --version | tee -a test-results/environment.log
+          if command -v tmux; then tmux -V | tee -a test-results/environment.log; fi
+          npm ci 2>&1 | tee test-results/install.log
+      - name: Format
+        run: npm run format:check 2>&1 | tee test-results/format.log
+      - name: Types
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run typecheck 2>&1 | tee test-results/types.log
+      - name: Tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm test 2>&1 | tee test-results/tests.log
+      - name: Deployment
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run test:deploy 2>&1 | tee test-results/deployment.log
+      - name: Relay
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && runner.os != 'Windows' }}
+        run: npm run test:relay 2>&1 | tee test-results/relay.log
+      - name: Windows service
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && runner.os == 'Windows' }}
+        run: npm run status 2>&1 | tee test-results/status.log
         env:
           MINIDESK_HOME: ${{ runner.temp }}\minidesk-ci
-      - run: npm run test:browser
+      - name: Browser
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run test:browser 2>&1 | tee test-results/browser.log
+      - name: Upload failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: diagnostics-${{ matrix.os }}-${{ github.run_attempt }}
+          path: |
+            test-results/*.log
+            test-results/browser.png
+          retention-days: 7
+          if-no-files-found: ignore
