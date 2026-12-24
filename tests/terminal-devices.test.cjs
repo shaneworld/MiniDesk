@@ -214,6 +214,49 @@ test(
     await checkMobile(
       (m) => m.pid !== portrait.pid && m.pane === portrait.pane && m.width === landscape.width
     )
+    // A touch browser requesting a desktop UA still needs keys with the keyboard hidden.
+    await phone.close()
+    const narrow = await open({
+      hasTouch: true,
+      isMobile: true,
+      viewport: { width: 320, height: 568 },
+      userAgent: 'Mozilla/5.0 (X11; Linux x86_64) Chrome/130.0.0.0 Safari/537.36',
+    })
+    await checkMobile((m) => m.width < landscape.width)
+    const pane = tmux(
+      'new-window',
+      '-P',
+      '-F',
+      '#{pane_id}',
+      '-t',
+      'desk~mobile:',
+      "env HISTFILE=/dev/null PS1='md> ' /bin/bash --noprofile --norc -i"
+    )
+    async function prompt(text) {
+      const deadline = Date.now() + 2500
+      while (Date.now() < deadline) {
+        if (tmux('capture-pane', '-p', '-t', pane).endsWith(('md> ' + text).trim())) return
+        await narrow.waitForTimeout(40)
+      }
+      assert.fail('command history did not recall ' + text)
+    }
+    tmux('send-keys', '-t', pane, 'echo first', 'Enter', 'echo second', 'Enter')
+    await narrow.getByText('second', { exact: true }).first().waitFor()
+    for (const dir of ['A', 'B']) {
+      const key = narrow.locator('#touchKeys [data-dir=' + dir + ']')
+      const box = await key.boundingBox()
+      assert.ok(box && box.x >= 0 && box.x + box.width <= 320 && box.y + box.height <= 568)
+    }
+    await narrow.tap('#touchKeys [data-dir=A]')
+    await prompt('echo second')
+    await narrow.tap('#touchManage')
+    await narrow.getByText('↑ 上一条命令').tap()
+    await prompt('echo first')
+    await narrow.tap('#touchManage')
+    await narrow.getByText('↓ 下一条命令').tap()
+    await prompt('echo second')
+    await narrow.tap('#touchKeys [data-dir=B]')
+    await prompt('')
     assert.match(tmux('capture-pane', '-p', '-t', initial.pane), /desktop-only/)
   }
 )

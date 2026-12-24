@@ -61,8 +61,13 @@ body.touchTerminal {
   flex: 1.2;
 }
 #touchKeys [data-dir] {
-  font-size: 19px;
   touch-action: none;
+}
+#touchKeys [data-dir='A'],
+#touchKeys [data-dir='B'] {
+  flex: 1.15;
+  color: #a4e4cf;
+  background: #243735;
 }
 #touchKeys svg {
   width: 21px;
@@ -114,12 +119,16 @@ body.touchTerminal {
   color: #95dfc3;
   padding-inline: 12px;
 }
+#touchHistory,
 #touchActions,
 #touchCombos {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 6px;
   margin-top: 10px;
+}
+#touchHistory {
+  grid-template-columns: repeat(2, 1fr);
 }
 #touchCombos {
   grid-template-columns: repeat(4, 1fr);

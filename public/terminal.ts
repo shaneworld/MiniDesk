@@ -23,7 +23,8 @@ function note(text: string) {
 // Keep the same terminal across rotation, keyboard changes and reconnects.
 const mobile =
   /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
-  (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)
+  (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1) ||
+  (navigator.maxTouchPoints > 0 && matchMedia('(pointer: coarse) and (hover: none)').matches)
 const dimensions = () => send(conn, { type: 'resize', cols: t.cols, rows: t.rows, mobile })
 let device: string,
   touch: ReturnType<typeof bindTouch> | undefined,

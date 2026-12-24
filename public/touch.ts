@@ -55,27 +55,33 @@ export function bindTouch(
   }
   bar.onmousedown = (e) => e.preventDefault()
   bar.oncontextmenu = (e) => e.preventDefault()
-  for (const button of bar.querySelectorAll<HTMLButtonElement>('[data-dir]')) {
-    const arrow = () => {
-      const modified = ctrl.getAttribute('aria-pressed') === 'true'
-      if (modified) latch(false)
-      const prefix = modified ? '\x1b[1;5' : t.modes.applicationCursorKeysMode ? '\x1bO' : '\x1b['
-      input(prefix + button.dataset.dir)
+  function arrow(button: HTMLButtonElement) {
+    const modified = ctrl.getAttribute('aria-pressed') === 'true'
+    if (modified) latch(false)
+    const prefix = modified ? '\x1b[1;5' : t.modes.applicationCursorKeysMode ? '\x1bO' : '\x1b['
+    input(prefix + button.dataset.dir)
+  }
+  for (const button of sheet.querySelectorAll<HTMLButtonElement>('[data-dir]')) {
+    button.onclick = () => {
+      sheet.close()
+      arrow(button)
     }
+  }
+  for (const button of bar.querySelectorAll<HTMLButtonElement>('[data-dir]')) {
     button.onpointerdown = (e: PointerEvent) => {
       if (!e.isPrimary || e.button !== 0) return
       e.preventDefault()
       release()
       button.setPointerCapture(e.pointerId)
-      arrow()
+      arrow(button)
       function tick() {
-        arrow()
+        arrow(button)
         repeat = setTimeout(tick, 85)
       }
       repeat = setTimeout(tick, 380)
     }
     button.onclick = (e: MouseEvent) => {
-      if (!e.detail) arrow()
+      if (!e.detail) arrow(button)
     }
     button.onpointerup = button.onpointercancel = button.onlostpointercapture = release
   }
