@@ -71,6 +71,14 @@ Decline automatic startup for this sequence. If you enabled it, check `npm run s
 - **Downloads.** On the host, open [设置 → 工作台](docs/images/services.png) to add specific absolute folder paths and enable read-only downloads. Disk roots are excluded. The first access in a login session requires password confirmation. Files support resumable downloads. Select multiple files or a folder for a ZIP.
 - **Diagnostics.** Click the host name for [connection quality](docs/images/connection.png) and per-client quality settings. [设置 → 运行状态](docs/images/status.png) shows CPU, memory, frame rate, bandwidth and latency. History covers up to five minutes and clears on restart.
 
+### Optional image and simulator preview
+
+From the repository, run `npm run preview -- --file ./screen.png` to monitor one PNG, JPEG or WebP file (up to 16 MiB). Replace the same file to refresh it. On macOS with Xcode, use `npm run preview -- --ios` to switch between booted iPhone and iPad simulators. This shows periodic screenshots without touch control.
+
+Enter `8765` in the MiniDesk browser. Pause or refresh manually, or choose a 1, 2, 5 or 10 second interval. Use `--port 8766` for a different port. Optional `--save-dir ./captures` enables saving the current image to a host directory. Prefer a directory outside the repository. Client downloads still require an authorized folder.
+
+The standalone service binds only to 127.0.0.1 with no separate login. Local processes can access the preview. Use a trusted host, never expose this port publicly, and press Ctrl+C to stop it when done.
+
 ## Remote access
 
 First verify local access. On the host, open [设置 → 远程访问](docs/images/remote.png). Choose a dedicated HTTPS hostname and configure WebSocket forwarding. Keep the local management port, relay port and Chrome debugging interface private.
