@@ -29,7 +29,30 @@ const screenEl = $('screen', 'canvas'),
   pane = q('aside'),
   divider = $('divider'),
   stage = $('stage')
+const webDialog = $('webDialog', 'dialog')
+const replyValue = $('webDialogValue', 'input')
+function clearDialog() {
+  webDialog.close()
+  replyValue.value = ''
+  $('webDialogText').textContent = ''
+}
+function reply(ok: boolean) {
+  if (!webDialog.open) return
+  chromeSend('dialogReply', { ok, value: ok ? replyValue.value : '' })
+  clearDialog()
+  focusWeb()
+}
+$('webDialogForm', 'form').onsubmit = (event) => {
+  event.preventDefault()
+  reply(true)
+}
+$('webDialogCancel').onclick = () => reply(false)
+webDialog.oncancel = (event) => {
+  event.preventDefault()
+  reply(false)
+}
 export function closeView() {
+  clearDialog()
   if (view) {
     view.onclose = null
     view.close()
@@ -160,6 +183,7 @@ function toast(text: string) {
   toastTimer = setTimeout(() => ($('toast').hidden = true), 4000)
 }
 function resetChrome() {
+  clearDialog()
   $('castStatus', 'button').textContent = '连接中'
   document.body.classList.remove('wide')
   $('full', 'button').textContent = '全屏'
@@ -212,15 +236,14 @@ function chromeMessage(m: BrowserEvent) {
       input.setLink(m.href)
       break
     case 'dialog': {
-      const msg = '来自远程网页的消息\n' + m.text
-      let ok = true,
-        value: string | null = ''
-      if (m.kind === 'alert') alert(msg)
-      else if (m.kind === 'prompt') {
-        value = prompt(msg, m.value)
-        ok = value !== null
-      } else ok = confirm(msg)
-      chromeSend('dialogReply', { ok, value })
+      const prompt = m.kind === 'prompt'
+      $('webDialogText').textContent = m.text
+      $('webDialogCancel').hidden = m.kind === 'alert'
+      replyValue.hidden = !prompt
+      replyValue.value = prompt ? m.value : ''
+      webDialog.showModal()
+      if (prompt) replyValue.select()
+      else $('webDialogOk').focus()
       break
     }
     default:

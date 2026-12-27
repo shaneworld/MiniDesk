@@ -321,6 +321,17 @@
     </div>
     <span id="note" role="status"></span>
   </footer>
+  <dialog id="webDialog" aria-labelledby="webDialogTitle" aria-describedby="webDialogText">
+    <form id="webDialogForm">
+      <h2 id="webDialogTitle">远程网页提示</h2>
+      <p id="webDialogText"></p>
+      <input id="webDialogValue" aria-label="回复远程网页" autocomplete="off" hidden />
+      <div>
+        <button id="webDialogCancel" type="button">取消</button>
+        <button id="webDialogOk" class="primary" type="submit">确定</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="settings" aria-labelledby="settingsTitle">
     <div class="securityHead">
       <h2 id="settingsTitle">系统设置</h2>

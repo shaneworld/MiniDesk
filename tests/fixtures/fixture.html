@@ -7,6 +7,42 @@
   <input type="file" style="height: 40px" onchange="document.title=this.files[0].name" />
   <br />
   <a href="data:text/plain,hello" download="demo.txt">Download</a>
+  <style>
+    .appearance {
+      position: absolute;
+      top: 0;
+      left: 290px;
+      width: 180px;
+      height: 36px;
+    }
+    .appearance select {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      opacity: 0;
+    }
+    .appearance option {
+      box-sizing: border-box;
+      height: 36px;
+    }
+    .appearance option:last-child {
+      background: #00ff00;
+    }
+  </style>
+  <label class="appearance">
+    Theme
+    <select onchange="document.title=this.value">
+      <option>System</option>
+      <option>Dark</option>
+    </select>
+  </label>
+  <button
+    style="position: absolute; left: 290px; top: 150px; width: 100px; height: 36px"
+    onclick="if(confirm('Continue?'))document.title=prompt('Name','demo');else document.title='Cancelled'"
+  >
+    Dialog
+  </button>
   <script>
     if (localStorage.seen) document.title = 'restored'
     localStorage.seen = '1'

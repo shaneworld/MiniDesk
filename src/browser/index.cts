@@ -166,6 +166,19 @@ function createBrowser(profile: string, options: Options) {
         else await r.close()
       } catch {}
     })
+    // Native select menus live outside the page surface captured by CDP.
+    // Chromium's base picker keeps native selection semantics in the top layer.
+    await ctx.addInitScript(() => {
+      if (!CSS.supports('appearance', 'base-select')) return
+      const sheet = new CSSStyleSheet()
+      sheet.replaceSync(`
+        select:where(:not([multiple]):is(:not([size]),[size="0"],[size="1"])),
+        select:where(:not([multiple]):is(:not([size]),[size="0"],[size="1"]))::picker(select) {
+          appearance: base-select !important;
+        }
+      `)
+      document.adoptedStyleSheets.push(sheet)
+    })
     await restore(ctx)
     for (const p of ctx.pages()) register(p)
     current = current || ctx.pages()[0]
@@ -261,6 +274,10 @@ function createBrowser(profile: string, options: Options) {
       context?.newPage().catch(() => warn('无法新建标签页'))
     }
     function dialog(d: Dialog) {
+      if (!alive() || pendingDialog) {
+        void d.dismiss().catch(() => {})
+        return
+      }
       pendingDialog = d
       send('dialog', {
         kind: d.type(),
@@ -291,12 +308,6 @@ function createBrowser(profile: string, options: Options) {
     })
     async function handle(m: BrowserRequest) {
       if (!alive() || !context) return
-      if (m.type === 'dialogReply') {
-        const d = pendingDialog
-        pendingDialog = null
-        if (d) await (m.ok ? d.accept(String(m.value || '')) : d.dismiss())
-        return
-      }
       if (m.type === 'resize') {
         const next = size(m)
         if (next.width === viewport.width && next.height === viewport.height) return
@@ -371,6 +382,15 @@ function createBrowser(profile: string, options: Options) {
         return socket.close(1008)
       }
       if (!m) return
+      // A click or navigation in the input queue can itself be waiting on this dialog.
+      if (m.type === 'dialogReply') {
+        if (!alive() || !pendingDialog) return
+        const d = pendingDialog
+        pendingDialog = null
+        const value = typeof m.value === 'string' ? m.value : ''
+        void (m.ok === true ? d.accept(value) : d.dismiss()).catch(() => warn('弹窗已关闭'))
+        return
+      }
       if (m.type === 'quality') return frames.setQuality(m.mode)
       if (m.type === 'ack') return typeof m.id === 'number' && frames.ack(m.id)
       queue = queue.then(() => handle(m)).catch(() => warn('该操作未完成，请重试'))

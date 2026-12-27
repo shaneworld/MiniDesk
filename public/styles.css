@@ -769,3 +769,27 @@ body.browserOnly :is(#terminal, #divider, #chrome, #hideChrome, #full, footer) {
 #terminal .paneSelection .xterm-rows .xterm-decoration-top {
   background-color: transparent !important;
 }
+
+#webDialog {
+  width: min(92vw, 410px);
+}
+#webDialogTitle {
+  font-size: 16px;
+  color: #a4e4cf;
+}
+#webDialogText {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 42dvh;
+  overflow: auto;
+}
+#webDialogValue {
+  width: 100%;
+  font-size: 16px;
+}
+#webDialogForm > div {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 18px;
+}

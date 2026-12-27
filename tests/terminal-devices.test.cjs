@@ -1,6 +1,7 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const { once } = require('node:events')
+const { setTimeout: delay } = require('node:timers/promises')
 const { randomUUID } = require('node:crypto')
 const { execFileSync, spawnSync } = require('node:child_process')
 const { devices } = require('playwright-core')
@@ -87,7 +88,7 @@ test(
         assert.deepEqual(state.desk, initial)
         const mobile = state['desk~mobile']
         if (mobile && ready(mobile)) return mobile
-        await phone.waitForTimeout(60)
+        await delay(60)
       }
       assert.fail(JSON.stringify(clients()))
     }
@@ -215,13 +216,19 @@ test(
       (m) => m.pid !== portrait.pid && m.pane === portrait.pane && m.width === landscape.width
     )
     // A touch browser requesting a desktop UA still needs keys with the keyboard hidden.
+    // Reuse the phone login. A third login would evict one of the two sessions.
+    const storageState = await phone.context().storageState()
     await phone.close()
-    const narrow = await open({
+    const narrow = await browser.newPage({
+      storageState,
       hasTouch: true,
       isMobile: true,
       viewport: { width: 320, height: 568 },
       userAgent: 'Mozilla/5.0 (X11; Linux x86_64) Chrome/130.0.0.0 Safari/537.36',
     })
+    narrow.setDefaultTimeout(5000)
+    await narrow.goto(origin + '/desk/')
+    await narrow.waitForSelector('#status.good')
     await checkMobile((m) => m.width < landscape.width)
     const pane = tmux(
       'new-window',
