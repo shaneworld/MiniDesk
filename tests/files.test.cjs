@@ -137,8 +137,7 @@ test('file verification, download resume, session boundaries and audit', async (
   await assert.rejects(r.arrayBuffer())
   assert.equal((await get(url)).status, 401)
 })
-test('Chrome file panel, native downloads and filtered ZIP', async (t) => {
-  const { root } = fileFixture(t)
+async function openFiles(t, root) {
   const url = 'http://127.0.0.1:29580'
   const app = createService({
     origin: url,
@@ -162,6 +161,12 @@ test('Chrome file panel, native downloads and filtered ZIP', async (t) => {
   await page.click('#files')
   await page.fill('#filePassword', password)
   await page.click('#fileVerify button')
+  await page.waitForSelector('.fileEntry')
+  return page
+}
+test('Chrome file panel, native downloads and filtered ZIP', async (t) => {
+  const { root } = fileFixture(t)
+  const page = await openFiles(t, root)
   await page.click('.fileEntry')
   await page.waitForSelector('#fileRows tr:has-text("file.txt")')
   assert.equal(await page.locator('#fileRows tr').count(), 2)
@@ -197,6 +202,30 @@ test('Chrome file panel, native downloads and filtered ZIP', async (t) => {
   await page.click('#files')
   await page.waitForSelector('.fileEntry')
   assert.equal(await page.isVisible('#filePassword'), false)
+})
+test('image preview zooms, handles invalid images and reuses the previous picture', async (t) => {
+  const { root } = fileFixture(t)
+  const page = await openFiles(t, root)
+  let transfers = 0
+  page.on('request', (req) => {
+    if (req.url().includes('/desk/download/')) transfers++
+  })
+  const png = await page.evaluate(() => document.createElement('canvas').toDataURL().split(',')[1])
+  fs.writeFileSync(path.join(root, 'first.PNG'), Buffer.from(png, 'base64'))
+  fs.writeFileSync(path.join(root, 'second.png'), 'invalid')
+  await page.click('#fileRefresh')
+  await page.selectOption('#fileOrder', { index: 0 })
+  await page.click('button:text-is("first.PNG")')
+  await page.waitForSelector('#imageView img')
+  await page.click('#imageView img')
+  assert.equal(await page.locator('#imageView img.zoom').count(), 1)
+  await page.keyboard.press('ArrowRight')
+  await page.waitForSelector('#imageStatus:has-text("图片无法显示")')
+  await page.keyboard.press('ArrowLeft')
+  await page.waitForSelector('#imageView img')
+  await page.keyboard.press('Escape')
+  await page.waitForSelector('#imageView img', { state: 'detached' })
+  assert.equal(transfers, 2)
 })
 test('disk roots cannot be listed or used for nested downloads', async () => {
   const disk = path.parse(process.cwd()).root

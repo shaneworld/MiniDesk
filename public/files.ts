@@ -3,6 +3,8 @@ type Responses = { list: ListedFile[]; prepare: { url: string; name: string } }
 import { $, post, failure } from './shared.js'
 const format = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'short' })
 const compare = new Intl.Collator('zh-CN', { numeric: true })
+const isImage = (entry: ListedFile) =>
+  !entry.dir && /\.(png|jpe?g|gif|webp|avif|bmp|ico)$/i.test(entry.name)
 function size(bytes: number) {
   const unit = Math.min(4, Math.floor(Math.log2(bytes || 1) / 10))
   return (bytes / 1024 ** unit).toFixed(unit ? 1 : 0) + ' ' + ['B', 'KB', 'MB', 'GB', 'TB'][unit]
@@ -53,6 +55,68 @@ export function bindFiles(expired: () => void) {
         }[r.status] || '无法读取文件，请刷新后重试。'
       )
     return r.json()
+  }
+  const preview = $('imagePreview', 'dialog'),
+    view = $('imageView'),
+    status = $('imageStatus'),
+    prev = $('imagePrev', 'button'),
+    next = $('imageNext', 'button')
+  let pictures: ListedFile[] = [],
+    position = 0,
+    picture: HTMLImageElement | undefined,
+    previous: HTMLImageElement | undefined
+  function clearPicture() {
+    if (picture?.isConnected) previous = picture
+    else picture?.removeAttribute('src')
+    picture?.remove()
+    picture = undefined
+  }
+  async function showPicture(index: number) {
+    const entry = pictures[index]
+    if (!entry) return
+    position = index
+    const cached = previous?.alt === entry.name ? previous : undefined
+    clearPicture()
+    const image = cached ?? new Image()
+    picture = image
+    $('imageTitle').textContent = entry.name
+    prev.disabled = index === 0
+    next.disabled = index === pictures.length - 1
+    status.textContent = '正在加载图片…'
+    if (!preview.open) preview.showModal()
+    try {
+      if (!cached) {
+        const job = await request('prepare', { root, parts, names: [entry.name] })
+        if (image !== picture || !preview.open) return
+        image.alt = entry.name
+        image.onclick = () => image.classList.toggle('zoom')
+        image.src = job.url
+        await image.decode()
+      }
+      if (image !== picture || !preview.open) return
+      status.textContent = ''
+      image.classList.remove('zoom')
+      view.append(image)
+      view.scrollTo(0, 0)
+    } catch (error) {
+      if (image === picture)
+        status.textContent =
+          error instanceof DOMException ? '图片无法显示，请下载后查看。' : String(error)
+    }
+  }
+  prev.onclick = () => showPicture(position - 1)
+  next.onclick = () => showPicture(position + 1)
+  preview.onkeydown = (event) => {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+    event.preventDefault()
+    if (!event.repeat) showPicture(position + (event.key === 'ArrowLeft' ? -1 : 1))
+  }
+  $('imageClose', 'button').onclick = () => preview.close()
+  preview.onclose = () => {
+    clearPicture()
+    previous = undefined
+    pictures = []
+    $('imageTitle').textContent = status.textContent = ''
   }
   function selection() {
     const count = visible.filter((e) => selected.has(e.name)).length
@@ -122,6 +186,14 @@ export function bindFiles(expired: () => void) {
         const folder = button('📁 ' + e.name, () => load(root, [...parts, e.name]))
         folder.className = 'fileEntry'
         name.append(folder)
+      } else if (isImage(e)) {
+        const link = button(e.name, () => {
+          pictures = visible.filter(isImage)
+          showPicture(pictures.indexOf(e))
+        })
+        link.className = 'fileEntry'
+        link.title = '预览图片'
+        name.append(link)
       } else name.textContent = e.name
       tr.insertCell().textContent = e.dir ? '—' : size(e.size)
       tr.insertCell().textContent = format.format(e.mtime)
@@ -215,6 +287,7 @@ export function bindFiles(expired: () => void) {
     }
   }
   panel.onclose = () => {
+    preview.close()
     version++
     listing?.abort()
     form.reset()
